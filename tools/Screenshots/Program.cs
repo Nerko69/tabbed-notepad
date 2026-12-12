@@ -70,6 +70,9 @@ namespace TabbedNotepad.Screenshots
 
         private static void RunScenes(MainForm form, string notes, string elsewhere)
         {
+            // The tabs shrink by themselves when the mouse or keys are busy in a note; keep them
+            // full size for the checks and screenshots (scene 17 shrinks them on purpose).
+            Call(form, "SetAutoCollapse", false);
             var tabs = Get<TabControl>(form, "_tabs");
             tabs.SelectedIndex = 0;
             var alpha = (NoteTab)tabs.SelectedTab;
@@ -488,6 +491,7 @@ namespace TabbedNotepad.Screenshots
             Check(entry != null && entry.Contains("+ B") && entry.Contains("- b"), "change log entry: " + entry);
 
             // Shrinking tabs
+            Call(form, "SetAutoCollapse", true);
             int fullHeight = tabs.GetTabRect(0).Height;
             Call(form, "CollapseTabs", true);
             Pump(300);
@@ -495,7 +499,8 @@ namespace TabbedNotepad.Screenshots
             Shot(form, "16-tabs-shrunk.png");
             Call(form, "CollapseTabs", false);
             Pump(200);
-            Check(tabs.GetTabRect(0).Height == fullHeight, "tabs come back");
+            Check(tabs.GetTabRect(0).Height == fullHeight, "tabs come back: " + tabs.GetTabRect(0).Height);
+            Call(form, "SetAutoCollapse", false);
 
             // Find in Files: text in the notes folder, then a label
             Call(form, "RunSearch", new SearchRequest { Text = "client", Folder = notes, Subfolders = true, FileTypes = "*.txt" });
@@ -628,6 +633,26 @@ namespace TabbedNotepad.Screenshots
             tab.Editor.SetLineLabels(new[] { (10, "AVADOMS"), (20, "REGISTERED") });
             Pump(500);
             double ours = TimeScroll(tab.Editor, () => tab.Editor.ScrollY, y => tab.Editor.ScrollY = y, tab);
+            Call(form, "SetSpellCheck", false);
+            Pump(300);
+            double noSpell = TimeScroll(tab.Editor, () => tab.Editor.ScrollY, y => tab.Editor.ScrollY = y, tab);
+            Call(form, "SetSpellCheck", true);
+            Console.WriteLine("PERF  without spell check: " + noSpell.ToString("F1") + " ms per step");
+            tab.Editor.DetectUrls = false;
+            Pump(300);
+            double noUrls = TimeScroll(tab.Editor, () => tab.Editor.ScrollY, y => tab.Editor.ScrollY = y, tab);
+            tab.Editor.DetectUrls = true;
+            Console.WriteLine("PERF  without link detection: " + noUrls.ToString("F1") + " ms per step");
+
+            // A bare NoteEditor (no line numbers or marks around it), and a bare rich edit 5.0 box.
+            var bareForm = new Form { Size = form.Size, StartPosition = FormStartPosition.Manual, Location = form.Location };
+            var bare = new NoteEditor { Dock = DockStyle.Fill, Font = tab.Editor.Font, Text = text.ToString() };
+            bareForm.Controls.Add(bare);
+            bareForm.Show(form);
+            Pump(500);
+            double bareTime = TimeScroll(bare, () => bare.ScrollY, y => bare.ScrollY = y, bare);
+            bareForm.Close();
+            Console.WriteLine("PERF  bare NoteEditor: " + bareTime.ToString("F1") + " ms per step");
 
             var plainForm = new Form { Size = form.Size, StartPosition = FormStartPosition.Manual, Location = form.Location };
             var plain = new RichTextBox { Dock = DockStyle.Fill, Font = tab.Editor.Font, Text = text.ToString(), ScrollBars = RichTextBoxScrollBars.Vertical };
@@ -644,7 +669,7 @@ namespace TabbedNotepad.Screenshots
         private static double TimeScroll(Control box, Func<int> get, Action<int> set, Control repaint)
         {
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            int steps = 120;
+            int steps = 15;
             for (int i = 0; i < steps; i++)
             {
                 set(get() + 45);
