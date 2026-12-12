@@ -96,8 +96,12 @@ namespace TabbedNotepad.Screenshots
             Pump(200);
             Check(editor.PlainText.Contains("PASTED TEXT"), "plain-text paste");
             editor.Undo(); Pump(100);
+            string afterOneUndo = editor.PlainText;
             editor.Undo(); Pump(100);
-            Check(editor.PlainText == before, "Undo takes back paste and typing");
+            Check(editor.PlainText == before, "Undo takes back paste and typing" + (editor.PlainText == before ? "" :
+                " | after 1 undo ends: " + afterOneUndo.Substring(Math.Max(0, afterOneUndo.Length - 40)).Replace("\n", "\\n") +
+                " | after 2: " + editor.PlainText.Substring(Math.Max(0, editor.PlainText.Length - 40)).Replace("\n", "\\n") +
+                " | before: " + before.Substring(Math.Max(0, before.Length - 40)).Replace("\n", "\\n")));
             if (!IsMono)   // Mono's own RichTextBox Redo is broken; Windows uses the real control
             {
                 editor.Redo(); Pump(100);
