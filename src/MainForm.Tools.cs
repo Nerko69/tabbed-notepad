@@ -123,6 +123,9 @@ namespace TabbedNotepad
             {
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
                 ApplyLabels(dialog.Labels);
+                foreach (var rename in dialog.Renamed)
+                    foreach (var tab in AllTabs)
+                        if (tab.Editor.RenameLineLabel(rename.Key, rename.Value)) { _indexDirty = true; ScheduleSave(); }
                 if (dialog.InsertWord != null) CurrentEditor?.ReplaceSelection(dialog.InsertWord);
             }
         }

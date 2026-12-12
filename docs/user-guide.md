@@ -104,6 +104,18 @@ row then scrolls with the small arrows at its right end.
 
 ![View → Tabs in Multiple Rows turned off: one row of tabs that scrolls](images/08-single-row.png)
 
+**Tabs shrink while you work in the text.** With many tabs the rows take a lot of room, so as soon
+as you type or move the mouse into the note they shrink to thin stripes in the tabs' colors. Move
+the mouse over the stripes and the full tabs come back. Turn it off with **View → Shrink Tabs
+While Working in the Text**.
+
+![Tabs shrunk to colored stripes while you work in the text](images/16-tabs-shrunk.png)
+
+**Last edited tabs (Alt+1 … Alt+5).** The toolbar shows the five tabs you *changed* most recently
+(not counting the one you're in): **1** is the last one you changed before this tab, **2** the one
+before that, and so on. Just looking at a tab doesn't move it in the list; changing it does. Click
+one, or press **Alt+1 … Alt+5**, to go back to it.
+
 **Closing a tab never deletes your text.** It is moved to the `Closed tabs` folder inside your
 notes folder, so you can get it back.
 
@@ -116,8 +128,10 @@ notes folder, so you can get it back.
   - **Date/Time** (or **Shift+F5**): `10/16/2026-10:45 PM`
   - **Timestamp** (or **F5**): `10:45 PM 10/16/2026`
 - **Undo / Redo:** **Ctrl+Z** and **Ctrl+Y**, as many steps back as you need.
-- **Pasting** always pastes plain text, so text copied from a web page or Word doesn't bring its
-  fonts and colors along.
+- **Pasting** always pastes plain text in the note's own font, so text copied from a web page or
+  Word doesn't bring its fonts and colors along.
+- **Spell check** underlines misspelled words in red (Windows 8 and later). Turn it off with
+  **Format → Spell Check**.
 - **Tables** copied from a web page, Excel, Word or Google Sheets are pasted as a text table with
   lined-up columns, so you don't have to line them up yourself:
 
@@ -151,6 +165,29 @@ notes folder, so you can get it back.
 
 ![Hovering over a link shows the copy icon at its end](images/04-link-copy.png)
 
+**The toolbar** (under the menus; **View → Toolbar** hides it) has a few simple formatting tools.
+Notes are plain text, so lists and checkboxes are characters you can see in any editor:
+
+| Button | What it does |
+|---|---|
+| **• List** | Puts `• ` in front of the selected lines (click again to remove) |
+| **1. List** | Numbers the selected lines `1. 2. 3.` |
+| **☐ Task** | Checkboxes: `☐` → `☑` → none (**Ctrl+Shift+X**) |
+| **⇥ Indent / ⇤ Outdent** | Moves the selected lines in or out (also **Tab / Shift+Tab** with several lines selected) |
+| **Highlight** | Marks the selected text with a highlighter color (**Ctrl+Shift+H**); the arrow picks the color |
+| **Clear Highlight** | Removes the highlight from the selection |
+| **▲ Page / ▼ Page** | Shows the previous / next screenful of the note |
+
+Press **Enter** at the end of a list line and the next line starts with `• `, the next number or
+`☐ `; Enter on an empty item ends the list. Highlights are kept with the tab (in `tabs.ini`), not in
+the `.txt` file, and move along as you edit.
+
+![The toolbar: a bulleted list, a highlight and a labeled line](images/15-toolbar-lists.png)
+
+**Scrolling.** The mouse wheel glides smoothly. The small **▲ ▼** above the marks next to the scroll
+bar (and **▲ Page / ▼ Page** on the toolbar) jump exactly one screenful, which is handy for reading
+through a long note without losing your place.
+
 ## Organizing your notes
 
 These tools help you find your way around long notes, such as a daily log of domain research.
@@ -171,11 +208,17 @@ such as `-----------------2026-10-08` or `#####`, is treated as a section divide
 the Navigator, so you can jump to any day. **Ctrl+D** inserts one with today's date:
 99 dashes followed by the date, e.g. `-----…-----2026-10-10`.
 
-**Labels.** Labels are words you use to mark your notes, like `AVADOMS` (available domains) or
-`REGISTERED`.
+**Labels.** Labels mark your notes by *kind*, like `Hosting`, `GitHub`, `Website`, or `AVADOMS`
+(available domains). Searching for a label finds every line marked with it, whatever its text:
+NameCheap, Hostinger and SSDNodes all show up under `Hosting`.
 
-- Add them in **Tools → Labels…**, or select a word in a note and use **Tools → Make Selected
-  Word a Label**.
+- **Put a label on a line:** right-click its line number and tick a label (or **New Label…**). The
+  line gets a band in the label's color, a tag with the label's name at its right end, a colored
+  bar next to its number and a mark next to the scroll bar. Labels stay on their line as you edit.
+- **Manage your labels** (add, rename, recolor, remove) in **Tools → Labels…**, or from the same
+  right-click menu. Renaming a label renames it on every line.
+- A label word you *type* in a note, like `AVADOMS`, is also highlighted in its color. It matches
+  whole words with the exact capitalisation: `AVADOMS`, not `avadoms`.
 - Each label has its own color and is highlighted wherever you type it. It matches whole words
   with the exact capitalisation: `AVADOMS`, not `avadoms`.
 - In the Labels window, **Insert in Note** (or a double-click) types the label at the cursor.
@@ -201,16 +244,26 @@ turn off **View → Ctrl+F Opens Pop-up Search**.
 
 1. Type what you are looking for. Every match is highlighted in light yellow, so the text stays
    readable.
-2. **Every tab that contains it shows the number of matches in an orange circle**, so you can see
-   at a glance which tabs mention it.
+2. **This tab / All tabs** chooses where to search. **This tab** (the default) searches only the
+   tab you're in. **All tabs** searches every tab, and each tab that contains it shows its number
+   of matches in an orange circle.
 3. Next to the scroll bar, **orange marks** show where the matches are in the whole note (blue dots
-   are bookmarks). Click a mark to jump there.
-4. **Enter** jumps to the next match (*2 of 7*), **Shift+Enter** to the previous one, or use **▲ ▼**.
-5. **This tab / All tabs** chooses whether Enter goes through the current tab only (the default) or
-   through every tab.
-6. **Esc** or **×** clears the search.
+   are bookmarks). Click a mark to jump to that line.
+4. **Enter** or **↓** jumps to the next match (*2 of 7*), **Shift+Enter** or **↑** to the previous
+   one, or use **▲ ▼**.
+5. **Esc** or **×** clears the search.
 
 ![Pop-up search for "client": count circles on the tabs, highlighted matches and "2 of 2 here · in 5 tabs"](images/02-search.png)
+
+**Find in Files** (**Edit → Find in Files…** or **Ctrl+Shift+G**), like Notepad++: search for
+text or a **label** in a folder (your notes folder at first) with **Include subfolders**, or in
+the open tabs. All the matching lines are listed in a panel at the bottom of the window:
+double-click one, or move through them with **↑ ↓**, to open it at that line. Files that aren't
+open yet open in a new tab. Searching for a label finds the lines marked with it as well as the
+lines where the word is written. Right-click a labeled line number → **Find This Label
+Everywhere** does the same in one click.
+
+![Find in Files: every line with "client" in the notes folder](images/17-find-in-files.png)
 
 **The Find dialog** (**Edit → Find…** or **Ctrl+Shift+F**) adds **Match case**. It also has
 **Select All**, which highlights every match and shows how many there are, in this tab or in all
@@ -254,6 +307,18 @@ read your notes with any editor, even without this app. To back them up, copy th
 | **Save All Tabs As…** (Ctrl+Shift+S) | Like *Save As*, but for all tabs: pick a folder, and all tabs are saved there and keep being saved there. The old folder is left as a backup. |
 | **Save a Copy of This Tab As…** | Saves a copy of the current tab as a `.txt` file wherever you like. |
 | **Save a Copy in Notes Folder** | For a tab opened with *Open Text File*: adds a copy of it as a normal tab in your notes folder. |
+
+**The change log.** Every notes folder has a file called `!Change log.txt` (the `!` keeps it at
+the top of the folder). Tabbed Notepad writes into it what you add and remove in every tab, with
+the date, time and tab name, when you leave a tab, every couple of minutes while you keep typing,
+and when you close the app. New, renamed and closed tabs are noted too. If you lose track of where
+you wrote something, search the log (or use Find in Files):
+
+```
+2026-12-12 14:05  Hosting  (line 12)
+    + SSDNodes.com - 4 GB plan, renews March
+    - SSDNodes.com - trial
+```
 
 **Renaming a tab renames its file**: `old-tab-name.txt` becomes `new-tab-name.txt`, with no copy
 left under the old name. If you'd like to keep the file under the old name as well, turn on
@@ -308,6 +373,11 @@ To get a note back, open the zip in Explorer and copy the `.txt` file you need.
 | Ctrl+L | All links |
 | Ctrl+F | Search (pop-up box) |
 | Ctrl+Shift+F | Find dialog |
+| Ctrl+Shift+G | Find in Files |
+| Alt+1 … Alt+5 | Last edited tabs |
+| Ctrl+Shift+H | Highlight the selection |
+| Ctrl+Shift+X | Checkbox ☐ / ☑ |
+| Tab / Shift+Tab (several lines selected) | Indent / outdent |
 | F3 / Shift+F3 | Next / previous match |
 | Ctrl+O | Open text file |
 | Ctrl+Shift+O | Open folder |

@@ -31,7 +31,7 @@ namespace TabbedNotepad
     /// and clickable links, while pasting, typing and saving only ever deal in plain text.
     /// On top of the text it paints bookmarked lines, labels and search matches.
     /// </summary>
-    internal sealed class NoteEditor : RichTextBox
+    internal sealed partial class NoteEditor : RichTextBox
     {
         private const int WM_PAINT = 0x000F;
         private const int WM_PASTE = 0x0302;
@@ -156,6 +156,7 @@ namespace TabbedNotepad
             _sectionLines = null;
             _labels = null;
             MoveBookmarksWithEdit();
+            RepaintMarksAfterChange();
             base.OnTextChanged(e);
         }
 
@@ -204,7 +205,10 @@ namespace TabbedNotepad
                 return; // clipboard is busy in another program
             }
             if (text == null) return;
-            ReplaceSelection(text.Replace("\r\n", "\n").Replace('\r', '\n'));
+            int start = SelectionStart;
+            text = text.Replace("\r\n", "\n").Replace('\r', '\n');
+            ReplaceSelection(text);
+            KeepPlainFormat(start, text.Length);
         }
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -249,6 +253,8 @@ namespace TabbedNotepad
                 PastePlainText();
                 return;
             }
+            if (FilterKeyMessage(ref m)) return;
+            if (HandleWheel(ref m)) return;
             if (OnWindows && HandleMouseSelection(ref m)) return;
             if (m.Msg != WM_PAINT)
             {
@@ -433,6 +439,7 @@ namespace TabbedNotepad
             // selection follows the mouse letter by letter.
             AutoWordSelection = true;
             AutoWordSelection = false;
+            ApplyControlOptions();
         }
 
         // ---------------------------------------------------------------- lines
@@ -545,7 +552,7 @@ namespace TabbedNotepad
             string old = _previousText;
             string now = PlainText;
             _previousText = now;
-            if (_bookmarks.Count == 0) return;
+            if (old == now) return;
 
             int max = Math.Min(old.Length, now.Length);
             int prefix = 0;
@@ -553,6 +560,8 @@ namespace TabbedNotepad
             int suffix = 0;
             while (suffix < max - prefix && old[old.Length - 1 - suffix] == now[now.Length - 1 - suffix]) suffix++;
             int delta = now.Length - old.Length;
+            MoveMarksWithEdit(prefix, old.Length - suffix, delta, now.Length);
+            if (_bookmarks.Count == 0) return;
 
             var moved = new List<int>();
             foreach (int offset in _bookmarks)
@@ -755,7 +764,7 @@ namespace TabbedNotepad
         {
             bool hasSearch = _highlightTerm != null && HighlightPositions.Count > 0;
             bool hasLabels = NoteLabels.Pattern != null;
-            if (_bookmarks.Count == 0 && !hasSearch && !hasLabels) return;
+            if (_bookmarks.Count == 0 && !hasSearch && !hasLabels && _highlightsList.Count == 0 && _lineLabels.Count == 0) return;
 
             VisibleRange(out int first, out int last);
             int firstLine = LineFromChar(first), lastLine = LineFromChar(last);
@@ -763,6 +772,7 @@ namespace TabbedNotepad
             using (var g = Graphics.FromHwnd(Handle))
             {
                 if (clip != null) g.Clip = clip;
+                PaintHighlightsAndLineLabels(g, first, last);
                 using (var brush = new SolidBrush(BookmarkColor))
                     foreach (int line in BookmarkLines)
                         if (line >= firstLine && line <= lastLine) FillLine(g, brush, line);
@@ -849,6 +859,10 @@ namespace TabbedNotepad
         public static Regex Pattern { get; private set; }
 
         public static NoteLabel Find(string word) => _items.FirstOrDefault(l => l.Word == word);
+
+        /// <summary>The color of a label by name (a line label may outlive its definition: then gray).</summary>
+        public static Color ColorOf(string name) =>
+            _items.FirstOrDefault(l => string.Equals(l.Word, name, StringComparison.OrdinalIgnoreCase))?.Color ?? Color.FromArgb(0xDE, 0xE2, 0xE6);
 
         public static void Set(IEnumerable<NoteLabel> labels)
         {

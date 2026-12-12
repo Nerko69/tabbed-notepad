@@ -39,6 +39,14 @@ No installation needed. It runs on Windows 10 and 11, which already include .NET
 - **Undo / Redo** (Ctrl+Z / Ctrl+Y), plain-text paste, and **Date/Time** and **Timestamp**
   buttons for one-click stamps.
 - **Background colors** that are easier on the eyes, including dark ones for the night.
+- **Toolbar:** bulleted and numbered lists, checkboxes, indenting, a text highlighter, and the
+  five tabs you edited last (Alt+1 … Alt+5).
+- **Line labels:** right-click a line number to mark the line as `Hosting`, `GitHub`… and find
+  every such line later.
+- **Find in Files** (Ctrl+Shift+G): text or labels in a folder and its subfolders, with a list of
+  the matches.
+- **Change log:** `!Change log.txt` records what you added and removed in every tab.
+- Tabs shrink to thin stripes while you work in the text; spell check underlines typos.
 - **Paste tables and pictures:** tables become lined-up text tables; pictures are saved as `.png`
   files and linked from the note. Hover over a link to a picture to see it.
 - **Open Text File:** open `.txt` files from anywhere in tabs. They're saved back into their own file.

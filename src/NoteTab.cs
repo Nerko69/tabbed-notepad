@@ -20,6 +20,17 @@ namespace TabbedNotepad
         private readonly LineNumberGutter _gutter;
         private readonly MarkerBar _markerBar;
         private readonly Panel _gap;
+        private readonly Panel _rightColumn;
+
+        /// <summary>Right-click on a line number: show the menu for that line (labels, bookmark).</summary>
+        public event EventHandler<LineMenuEventArgs> LineMenuRequested;
+
+        /// <summary>Scrolls the note by one screenful, keeping a line of the old screen in view.</summary>
+        public void PageScroll(bool down)
+        {
+            Editor.PageScroll(down);
+            Editor.Focus();
+        }
         private Color _tabColor;
 
         /// <summary>The tab's file name in the notes folder, without ".txt" (for files opened from elsewhere: an internal id).</summary>
@@ -60,11 +71,25 @@ namespace TabbedNotepad
 
             _gutter = new LineNumberGutter(Editor);
             _markerBar = new MarkerBar(Editor);
+            _gutter.LineMenuRequested += (s, e) => LineMenuRequested?.Invoke(this, e);
+
+            // Right of the text: ▲ ▼ (a screenful up / down) above the strip of search and bookmark marks.
+            _rightColumn = new Panel { Dock = DockStyle.Right, Width = Dpi.Scale(16) };
+            var pageUp = new PageButton(up: true) { Dock = DockStyle.Top };
+            var pageDown = new PageButton(up: false) { Dock = DockStyle.Top };
+            pageUp.Click += (s, e) => PageScroll(down: false);
+            pageDown.Click += (s, e) => PageScroll(down: true);
+            _toolTip.SetToolTip(pageUp, "Previous screenful (Page Up)");
+            _toolTip.SetToolTip(pageDown, "Next screenful (Page Down)");
+            _markerBar.Dock = DockStyle.Fill;
+            _rightColumn.Controls.Add(_markerBar);
+            _rightColumn.Controls.Add(pageDown);
+            _rightColumn.Controls.Add(pageUp);
 
             // Docked controls are laid out in reverse order of adding.
             Controls.Add(Editor);
             Controls.Add(_gutter);
-            Controls.Add(_markerBar);
+            Controls.Add(_rightColumn);
             Controls.Add(gap);
             Controls.Add(_colorStrip);
             Controls.Add(_copyButton);
@@ -76,6 +101,7 @@ namespace TabbedNotepad
             Editor.MouseMove += (s, e) => UpdateCopyButton(e.Location);
             Editor.MouseLeave += (s, e) => { if (_copyButton.Visible) _hideCopyTimer.Start(); HidePreview(); };
             Editor.VScroll += (s, e) => HideCopyButton();
+            Editor.Scrolled += (s, e) => HideCopyButton();
             Editor.HScroll += (s, e) => HideCopyButton();
             Editor.TextChanged += (s, e) => HideCopyButton();
             Editor.Resize += (s, e) => HideCopyButton();
@@ -111,6 +137,8 @@ namespace TabbedNotepad
             _gutter.CurrentLineColor = TabColors.Blend(back, fore, 0.85);
             _gutter.EdgeColor = TabColors.Blend(back, fore, 0.12);
             _markerBar.BackColor = margin;
+            _rightColumn.BackColor = margin;
+            foreach (Control c in _rightColumn.Controls) if (c is PageButton b) { b.BackColor = margin; b.ForeColor = TabColors.Blend(back, fore, 0.55); b.Invalidate(); }
             _gutter.Invalidate();
             _markerBar.Invalidate();
         }
@@ -131,6 +159,8 @@ namespace TabbedNotepad
             FileEncoding = FileEncoding,
             FileTimestampUtc = FileTimestampUtc,
             Bookmarks = Editor.BookmarkLines,
+            Highlights = Editor.TextHighlights.ToList(),
+            LineLabels = Editor.LineLabels,
             Category = Category,
         };
 

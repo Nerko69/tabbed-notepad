@@ -209,6 +209,13 @@ namespace TabbedNotepad
                 e.SuppressKeyPress = true;
                 FindFromSearchBox(forward: !e.Shift);
             }
+            else if (e.KeyCode == Keys.Down || e.KeyCode == Keys.Up)
+            {
+                // ↓ / ↑: next / previous match, like Enter / Shift+Enter.
+                e.SuppressKeyPress = true;
+                e.Handled = true;
+                FindFromSearchBox(forward: e.KeyCode == Keys.Down);
+            }
             else if (e.KeyCode == Keys.Escape)
             {
                 e.SuppressKeyPress = true;
@@ -219,8 +226,13 @@ namespace TabbedNotepad
 
         private void FindFromSearchBox(bool forward)
         {
-            _searchTimer.Stop();
-            UpdateSearchHighlights();
+            // Only re-run the search if the text changed since the last one (stepping through the
+            // matches mustn't recount and redraw everything each time).
+            if (_searchTimer.Enabled || _highlightTerm != _searchBox.Text || _highlightAllTabs != SearchAllTabs)
+            {
+                _searchTimer.Stop();
+                UpdateSearchHighlights();
+            }
             if (_searchBox.Text.Length > 0)
                 Find(_searchBox.Text, false, SearchAllTabs, forward, showNotFound: false);
         }
@@ -254,10 +266,10 @@ namespace TabbedNotepad
 
         private static string DescribeCount(int here, int total, int tabs, bool allTabs)
         {
+            if (!allTabs) return here == 0 ? "No matches in this tab" : here + (here == 1 ? " match" : " matches") + " in this tab";
             if (total == 0) return "No matches";
             string inTabs = total + (total == 1 ? " match" : " matches") + " in " + tabs + (tabs == 1 ? " tab" : " tabs");
-            if (allTabs) return inTabs;
-            return here + " here \u00B7 " + inTabs;
+            return here > 0 && tabs > 1 ? here + " here \u00B7 " + inTabs : inTabs;
         }
 
         /// <summary>
@@ -271,23 +283,29 @@ namespace TabbedNotepad
             _highlightMatchCase = matchCase;
             _highlightAllTabs = allTabs;
 
+            // "This tab" looks only at the current tab: the other tabs aren't searched, counted or
+            // redrawn. "All tabs" counts every tab and shows the counts on the tabs.
             int here = 0, total = 0, tabs = 0;
-            _tabMatchCounts.Clear();
-            foreach (var tab in AllTabs) if (!_tabs.TabPages.Contains(tab)) tab.Editor.SetHighlight(null, false);
-            foreach (var tab in VisibleTabs)
+            var counts = new Dictionary<NoteTab, int>();
+            foreach (var tab in AllTabs)
             {
-                bool include = allTabs || tab == CurrentTab;
-                tab.Editor.SetHighlight(include ? term : null, matchCase);
-                int count = include ? tab.Editor.HighlightPositions.Count : NoteEditor.FindAll(tab.Editor.PlainText, term, matchCase).Count;
+                bool include = (allTabs && _tabs.TabPages.Contains(tab)) || tab == CurrentTab;
+                if (!include)
+                {
+                    if (tab.Editor.HighlightTerm != null) tab.Editor.SetHighlight(null, false);
+                    continue;
+                }
+                tab.Editor.SetHighlight(term, matchCase);
+                int count = tab.Editor.HighlightPositions.Count;
                 if (tab == CurrentTab) here = count;
                 total += count;
                 if (count > 0)
                 {
                     tabs++;
-                    _tabMatchCounts[tab] = count;
+                    if (allTabs) counts[tab] = count;
                 }
             }
-            UpdateTabBadges();
+            SetTabMatchCounts(counts);
             return (here, total, tabs);
         }
 
@@ -295,9 +313,28 @@ namespace TabbedNotepad
         {
             _highlightSource = HighlightSource.None;
             _highlightTerm = null;
-            foreach (var tab in AllTabs) tab.Editor.SetHighlight(null, false);
+            foreach (var tab in AllTabs) if (tab.Editor.HighlightTerm != null) tab.Editor.SetHighlight(null, false);
+            SetTabMatchCounts(new Dictionary<NoteTab, int>());
+        }
+
+        /// <summary>Updates the count circles, redrawing only the tabs whose number changed.</summary>
+        private void SetTabMatchCounts(Dictionary<NoteTab, int> counts)
+        {
+            var changed = _tabMatchCounts.Keys.Union(counts.Keys)
+                .Where(t => !_tabMatchCounts.TryGetValue(t, out int a) || !counts.TryGetValue(t, out int b) || a != b).ToList();
+            bool hadBadges = _tabMatchCounts.Count > 0;
             _tabMatchCounts.Clear();
-            UpdateTabBadges();
+            foreach (var pair in counts) _tabMatchCounts[pair.Key] = pair.Value;
+            if (hadBadges != (_tabMatchCounts.Count > 0))
+            {
+                UpdateTabBadges();   // room for the circles appears or goes: the tabs change size
+                return;
+            }
+            foreach (var tab in changed)
+            {
+                int index = _tabs.TabPages.IndexOf(tab);
+                if (index >= 0) _tabs.Invalidate(_tabs.GetTabRect(index));
+            }
         }
 
         /// <summary>Makes room on the tabs for the category tags, and for the match-count circles while a search is active.</summary>
@@ -307,8 +344,9 @@ namespace TabbedNotepad
             int wanted = _tabMatchCounts.Count > 0 ? basePadding + BadgeSpace / 2 : basePadding;
             if (ShowCategoryOnTabs && _allTabs.Any(t => t.Category != null)) wanted += CategoryTagSpace / 2;
             if (_tabs.Padding.X != wanted)
-                _tabs.Padding = new Point(wanted, _tabs.Padding.Y);
-            _tabs.Invalidate();
+                _tabs.Padding = new Point(wanted, _tabs.Padding.Y);   // re-lays out and repaints the tabs
+            else
+                _tabs.Invalidate();
         }
 
         private int BadgeSpace => Dpi.Scale(26);
