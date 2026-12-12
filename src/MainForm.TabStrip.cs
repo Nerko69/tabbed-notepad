@@ -78,7 +78,8 @@ namespace TabbedNotepad
         /// <summary>A tab drawn as a thin stripe in its color while the tabs are collapsed.</summary>
         private void DrawCollapsedTab(Graphics g, NoteTab tab, Rectangle r, bool selected, Color color)
         {
-            using (var fill = new SolidBrush(selected ? TabColors.Darker(color, 0.75) : color))
+            // A little deeper than the tab's own (pale) color, so the stripes are easy to tell apart.
+            using (var fill = new SolidBrush(selected ? TabColors.Darker(color, 0.6) : TabColors.Darker(color, 0.88)))
                 g.FillRectangle(fill, r.X + 1, r.Y + 1, Math.Max(1, r.Width - 2), Math.Max(1, r.Height - 2));
         }
     }
