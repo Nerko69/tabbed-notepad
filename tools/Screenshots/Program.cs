@@ -653,6 +653,25 @@ namespace TabbedNotepad.Screenshots
             double bareTime = TimeScroll(bare, () => bare.ScrollY, y => bare.ScrollY = y, bare);
             bareForm.Close();
             Console.WriteLine("PERF  bare NoteEditor: " + bareTime.ToString("F1") + " ms per step");
+            var savedLabels = NoteLabels.Items.ToList();
+            NoteLabels.Set(new NoteLabel[0]);
+            bareForm = new Form { Size = form.Size, StartPosition = FormStartPosition.Manual, Location = form.Location };
+            bare = new NoteEditor { Dock = DockStyle.Fill, Font = tab.Editor.Font, Text = text.ToString() };
+            bareForm.Controls.Add(bare);
+            bareForm.Show(form);
+            Pump(500);
+            double noMarks = TimeScroll(bare, () => bare.ScrollY, y => bare.ScrollY = y, bare);
+            bareForm.Close();
+            NoteLabels.Set(savedLabels);
+            Console.WriteLine("PERF  bare NoteEditor, no labels to draw: " + noMarks.ToString("F1") + " ms per step");
+            var re50Form = new Form { Size = form.Size, StartPosition = FormStartPosition.Manual, Location = form.Location };
+            var re50 = new RichEdit50Box { Dock = DockStyle.Fill, Font = tab.Editor.Font, Text = text.ToString(), ScrollBars = RichTextBoxScrollBars.Vertical };
+            re50Form.Controls.Add(re50);
+            re50Form.Show(form);
+            Pump(500);
+            double re50Time = TimeScroll(re50, () => GetScrollY(re50), y => SetScrollY(re50, y), re50);
+            re50Form.Close();
+            Console.WriteLine("PERF  plain rich edit 5.0 (msftedit) box: " + re50Time.ToString("F1") + " ms per step");
 
             var plainForm = new Form { Size = form.Size, StartPosition = FormStartPosition.Manual, Location = form.Location };
             var plain = new RichTextBox { Dock = DockStyle.Fill, Font = tab.Editor.Font, Text = text.ToString(), ScrollBars = RichTextBoxScrollBars.Vertical };
@@ -664,6 +683,22 @@ namespace TabbedNotepad.Screenshots
             Console.WriteLine("PERF  scrolling a 4000-line note: " + ours.ToString("F1") + " ms per step in Tabbed Notepad, " + baseline.ToString("F1") + " ms in a plain RichTextBox");
             Check(ours < Math.Max(25, baseline * 4), "scrolling is not much slower than a plain text box (" + ours.ToString("F1") + " vs " + baseline.ToString("F1") + " ms)");
             Call(form, "ShowTab", form.GetType().GetField("_allTabs", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(form) is List<NoteTab> all ? all[0] : tab);
+        }
+
+        private sealed class RichEdit50Box : RichTextBox
+        {
+            [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+            private static extern IntPtr LoadLibrary(string name);
+
+            protected override CreateParams CreateParams
+            {
+                get
+                {
+                    var cp = base.CreateParams;
+                    if (LoadLibrary("msftedit.dll") != IntPtr.Zero) cp.ClassName = "RICHEDIT50W";
+                    return cp;
+                }
+            }
         }
 
         private static double TimeScroll(Control box, Func<int> get, Action<int> set, Control repaint)

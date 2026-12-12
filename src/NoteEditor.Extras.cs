@@ -107,7 +107,10 @@ namespace TabbedNotepad
             if (length <= 0) return;
             int selStart = SelectionStart, selLength = SelectionLength;
             Select(start, length);
-            bool fontDiffers = SelectionFont == null || !SelectionFont.Equals(Font);
+            var f = SelectionFont;
+            // Compare what you can see (an equal font can still differ in hidden details, and
+            // re-applying it would add an invisible step to Undo).
+            bool fontDiffers = f == null || f.Name != Font.Name || Math.Abs(f.SizeInPoints - Font.SizeInPoints) > 0.1f || f.Style != Font.Style;
             bool colorDiffers = SelectionColor.ToArgb() != ForeColor.ToArgb();
             if (fontDiffers) SelectionFont = Font;
             if (colorDiffers) SelectionColor = ForeColor;
