@@ -664,6 +664,18 @@ namespace TabbedNotepad.Screenshots
             bareForm.Close();
             NoteLabels.Set(savedLabels);
             Console.WriteLine("PERF  bare NoteEditor, no labels to draw: " + noMarks.ToString("F1") + " ms per step");
+            // How long the rich edit calls used for drawing take, deep in the note.
+            bare = tab.Editor;
+            bare.ScrollY = 60000;
+            Pump(200);
+            int deep = bare.GetCharIndexFromPosition(new Point(5, 5));
+            double Time(Action action) { var w = System.Diagnostics.Stopwatch.StartNew(); for (int i = 0; i < 50; i++) action(); return w.Elapsed.TotalMilliseconds / 50; }
+            Console.WriteLine("PERF  calls at char " + deep + ": GetPositionFromCharIndex " + Time(() => bare.GetPositionFromCharIndex(deep + 7)).ToString("F2") +
+                " ms, GetCharIndexFromPosition " + Time(() => bare.GetCharIndexFromPosition(new Point(50, 50))).ToString("F2") +
+                " ms, GetFirstCharIndexFromLine " + Time(() => bare.GetFirstCharIndexFromLine(bare.GetLineFromCharIndex(deep) + 3)).ToString("F2") +
+                " ms, GetLineFromCharIndex " + Time(() => bare.GetLineFromCharIndex(deep + 100)).ToString("F2") +
+                " ms, LabelSpans " + Time(() => { var x = bare.LabelSpans.Count; }).ToString("F2") +
+                " ms, TextLength " + Time(() => { var x = bare.TextLength; }).ToString("F2") + " ms");
             var re50Form = new Form { Size = form.Size, StartPosition = FormStartPosition.Manual, Location = form.Location };
             var re50 = new RichEdit50Box { Dock = DockStyle.Fill, Font = tab.Editor.Font, Text = text.ToString(), ScrollBars = RichTextBoxScrollBars.Vertical };
             re50Form.Controls.Add(re50);
