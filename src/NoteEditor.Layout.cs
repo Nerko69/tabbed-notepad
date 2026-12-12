@@ -38,6 +38,7 @@ namespace TabbedNotepad
         {
             base.OnFontChanged(e);
             _rowHeight = 0;
+            _widthScale = 0;
             _charWidths.Clear();
             _layoutKey = default;
         }
@@ -91,10 +92,49 @@ namespace TabbedNotepad
         private double CharWidthF(char c)
         {
             if (_charWidths.TryGetValue(c, out double w)) return w;
-            // Ten in a row, so the width doesn't suffer from rounding.
+            // Ten in a row, so the width doesn't suffer from rounding; then scaled to how wide the
+            // control really draws letters (it lays text out a little differently from GDI).
             w = TextRenderer.MeasureText(new string(c, 10), Font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width / 10.0;
+            w *= WidthScale;
             _charWidths[c] = w;
             return w;
+        }
+
+        private double _widthScale;
+
+        /// <summary>
+        /// Real width of the note's letters compared with measuring them: found once per font from
+        /// the longest of the first lines (two position calls).
+        /// </summary>
+        private double WidthScale
+        {
+            get
+            {
+                if (_widthScale > 0) return _widthScale;
+                if (!FastLayout) return 1;
+                string text = PlainText;
+                int bestStart = -1, bestLength = 0;
+                for (int row = 0, start = 0; row < 40 && start >= 0 && start < text.Length; row++)
+                {
+                    int next = GetFirstCharIndexFromLine(row + 1);
+                    int end = next > start ? next : text.Length;
+                    int length = end - start;
+                    while (length > 0 && (text[start + length - 1] == '\n' || text[start + length - 1] == ' ')) length--;
+                    string piece = text.Substring(start, length);
+                    if (length > bestLength && piece.IndexOf('\t') < 0) { bestStart = start; bestLength = length; }
+                    if (next <= start) break;
+                    start = next;
+                }
+                if (bestLength < 8) return 1;   // not enough text to tell yet
+                int a = GetPositionFromCharIndex(bestStart).X, b = GetPositionFromCharIndex(bestStart + bestLength - 1).X;
+                double measured = 0;
+                for (int i = bestStart; i < bestStart + bestLength - 1; i++)
+                    measured += TextRenderer.MeasureText(new string(text[i], 10), Font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width / 10.0;
+                if (measured <= 0 || b <= a) return 1;
+                _widthScale = (b - a) / measured;
+                _charWidths.Clear();
+                return _widthScale;
+            }
         }
 
         /// <summary>Width of the text from the start of a row up to (not including) <paramref name="index"/>.</summary>

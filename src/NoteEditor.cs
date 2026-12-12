@@ -208,7 +208,8 @@ namespace TabbedNotepad
             int start = SelectionStart;
             text = text.Replace("\r\n", "\n").Replace('\r', '\n');
             ReplaceSelection(text);
-            KeepPlainFormat(start, text.Length);
+            // The pasted text gets the note's font: the control's automatic font switching is off
+            // (ApplyControlOptions). Re-applying the font here would add an invisible step to Undo.
         }
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
