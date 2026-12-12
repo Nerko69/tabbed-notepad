@@ -182,7 +182,7 @@ namespace TabbedNotepad
             if (ImagePreview.IsImageUrl(span.Url))
             {
                 if (_preview == null || _preview.IsDisposed) _preview = new ImagePreview();
-                Point below = Editor.PointToScreen(new Point(mouse.X + Dpi.Scale(12), Editor.GetPositionFromCharIndex(span.Start).Y + Editor.LineHeight + Dpi.Scale(4)));
+                Point below = Editor.PointToScreen(new Point(mouse.X + Dpi.Scale(12), Editor.PositionOf(span.Start).Y + Editor.LineHeight + Dpi.Scale(4)));
                 _preview.ShowFor(span.Url, below, FindForm());
             }
             else

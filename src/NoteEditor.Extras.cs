@@ -260,12 +260,12 @@ namespace TabbedNotepad
             if (OnWindows && IsHandleCreated)
             {
                 SendMessage(Handle, WM_VSCROLL, (IntPtr)(down ? 3 : 2), IntPtr.Zero);   // SB_PAGEDOWN / SB_PAGEUP
-                int top = GetCharIndexFromPosition(new Point(1, 1));
+                int top = Math.Max(0, GetFirstCharIndexFromLine(FirstVisibleRow));
                 Select(LineStart(LineFromChar(top)), 0);
                 return;
             }
             int visible = Math.Max(1, ClientSize.Height / Math.Max(1, LineHeight) - 1);
-            int first = LineFromChar(GetCharIndexFromPosition(new Point(1, 1)));
+            int first = LineFromChar(Math.Max(0, GetFirstCharIndexFromLine(FirstVisibleRow)));
             GoToLine(Math.Max(0, Math.Min(LineCount - 1, first + (down ? visible : -visible))));
         }
 

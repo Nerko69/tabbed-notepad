@@ -106,7 +106,7 @@ namespace TabbedNotepad
 
             // Walk the screen rows that are visible; number the ones where a line starts
             // (a long line wrapped over several rows gets one number).
-            int row = _editor.GetLineFromCharIndex(_editor.GetCharIndexFromPosition(new Point(1, 1)));
+            int row = _editor.FirstVisibleRow;
             using (var current = new SolidBrush(CurrentLineColor))
             using (var dot = new SolidBrush(BookmarkDot))
             {
@@ -114,7 +114,7 @@ namespace TabbedNotepad
                 {
                     int index = _editor.GetFirstCharIndexFromLine(row);
                     if (index < 0) break;
-                    int y = _editor.PositionOf(index).Y + offset;
+                    int y = _editor.RowTop(row) + offset;
                     if (y > Height) break;
                     if (index > 0 && index <= text.Length && text[index - 1] != '\n') continue;   // wrapped continuation
 
@@ -150,7 +150,7 @@ namespace TabbedNotepad
             int y = e.Y - offset;
             // Ignore clicks below the last line.
             if (y > _editor.PositionOf(_editor.TextLength).Y + _editor.LineHeight) return;
-            int index = _editor.GetCharIndexFromPosition(new Point(1, Math.Max(0, y)));
+            int index = _editor.CaretIndexAt(new Point(1, Math.Max(0, y)));
             int line = _editor.LineFromChar(index);
             if (e.Button == MouseButtons.Left) _editor.ToggleBookmark(line);
             else LineMenuRequested?.Invoke(this, new LineMenuEventArgs { Line = line, ScreenLocation = PointToScreen(e.Location) });

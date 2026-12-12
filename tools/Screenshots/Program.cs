@@ -637,6 +637,18 @@ namespace TabbedNotepad.Screenshots
             tab.Editor.SetLineLabels(new[] { (10, "AVADOMS"), (20, "REGISTERED") });
             Pump(500);
             double ours = TimeScroll(tab.Editor, () => tab.Editor.ScrollY, y => tab.Editor.ScrollY = y, tab);
+
+            // The quick positions must match where the control really draws the letters.
+            var ed = tab.Editor;
+            int firstShown = ed.GetCharIndexFromPosition(new Point(5, 5));
+            int worst = 0;
+            foreach (int offset in new[] { 0, 7, 33, 120, 400, 800 })
+            {
+                int index = Math.Min(ed.TextLength - 1, firstShown + offset);
+                Point quick = ed.PositionOf(index), real = ed.GetPositionFromCharIndex(index);
+                worst = Math.Max(worst, Math.Max(Math.Abs(quick.X - real.X), Math.Abs(quick.Y - real.Y)));
+            }
+            Check(worst <= 2, "quick character positions match the real ones (off by at most " + worst + " px)");
             Call(form, "SetSpellCheck", false);
             Pump(300);
             double noSpell = TimeScroll(tab.Editor, () => tab.Editor.ScrollY, y => tab.Editor.ScrollY = y, tab);
