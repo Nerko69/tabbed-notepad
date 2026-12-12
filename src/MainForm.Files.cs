@@ -42,7 +42,8 @@ namespace TabbedNotepad
         /// Opens a text file in a tab: in the current tab if that is empty, otherwise in a new one.
         /// The tab keeps saving into that file; the notes folder only remembers where it is.
         /// </summary>
-        private void OpenTextFile(string path)
+        /// <summary>Opens a text file in a tab (or shows its tab if it is open). Returns the tab, or null.</summary>
+        private NoteTab OpenTextFile(string path)
         {
             string fullPath;
             try
@@ -52,7 +53,7 @@ namespace TabbedNotepad
             catch (Exception ex)
             {
                 MessageBox.Show(this, ex.Message, AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return;
+                return null;
             }
 
             // Already open? Just show it.
@@ -63,7 +64,7 @@ namespace TabbedNotepad
             {
                 ShowTab(open);
                 SetStatus(Path.GetFileName(fullPath) + " is already open");
-                return;
+                return open;
             }
 
             string text;
@@ -74,20 +75,20 @@ namespace TabbedNotepad
                 if (info.Length > MaxOpenFileBytes)
                 {
                     MessageBox.Show(this, Path.GetFileName(fullPath) + " is too large to open here (over 50 MB).", AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    return;
+                    return null;
                 }
                 text = NoteStore.ReadTextFile(fullPath, out encoding);
             }
             catch (Exception ex)
             {
                 MessageBox.Show(this, "Could not open " + Path.GetFileName(fullPath) + ":\n\n" + ex.Message, AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return;
+                return null;
             }
 
             if (text.IndexOf('\0') >= 0 &&
                 MessageBox.Show(this, Path.GetFileName(fullPath) + " doesn't look like a text file. Saving changes to it could damage it.\n\nOpen it anyway?",
                     AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
-                return;
+                return null;
 
             // Reuse the current tab if it's an empty note; otherwise open a new tab.
             var tab = CurrentTab;
@@ -132,6 +133,7 @@ namespace TabbedNotepad
             _indexDirty = true;
             SaveAll(showStatus: false);
             SetStatus("Opened " + fullPath);
+            return tab;
         }
 
         /// <summary>For a tab opened from a text file: adds a copy of it as a normal tab saved in the notes folder.</summary>

@@ -178,6 +178,15 @@ namespace TabbedNotepad
 
         public List<NoteLabel> Labels => _labels;
 
+        /// <summary>Labels renamed (old word → new word) or removed (old word → null) in this dialog.</summary>
+        public Dictionary<string, string> Renamed { get; } = new Dictionary<string, string>();
+
+        private void RecordRename(string oldWord, string newWord)
+        {
+            string original = Renamed.FirstOrDefault(r => r.Value == oldWord).Key ?? oldWord;
+            Renamed[original] = newWord;
+        }
+
         public LabelsDialog(IEnumerable<NoteLabel> labels)
         {
             _labels = labels.Select(l => new NoteLabel { Word = l.Word, Color = l.Color }).ToList();
@@ -193,11 +202,11 @@ namespace TabbedNotepad
             var intro = new Label
             {
                 Dock = DockStyle.Top,
-                Height = Dpi.Scale(64),
+                Height = Dpi.Scale(76),
                 Padding = new Padding(Dpi.Scale(8), Dpi.Scale(8), Dpi.Scale(8), 0),
-                Text = "Labels are words you use to mark your notes, like AVADOMS or REGISTERED. " +
-                       "They are highlighted in their color wherever you type them (whole words, exact case), " +
-                       "and the Navigator (F9) shows where they are.",
+                Text = "Labels mark your notes, like AVADOMS, Hosting or GitHub. Typed in a note, a label word is " +
+                       "highlighted in its color. Right-click a line number to put a label on that line. " +
+                       "Search for a label to find every line that has it.",
             };
 
             _swatches.ImageSize = new Size(Dpi.Scale(16), Dpi.Scale(16));
@@ -246,6 +255,7 @@ namespace TabbedNotepad
                 if (label == null) return;
                 string word = CleanWord(InputDialog.Ask(this, "Rename Label", "New word for this label:", label.Word));
                 if (word == null || _labels.Any(l => l != label && l.Word == word)) return;
+                RecordRename(label.Word, word);
                 label.Word = word;
                 Fill(word);
             };
@@ -264,6 +274,7 @@ namespace TabbedNotepad
             {
                 var label = Selected;
                 if (label == null) return;
+                RecordRename(label.Word, null);
                 _labels.Remove(label);
                 Fill(null);
             };

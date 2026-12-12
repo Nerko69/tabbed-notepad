@@ -15,6 +15,8 @@ namespace TabbedNotepad
         public string Text;
         public Color? Color;
         public List<int> Bookmarks = new List<int>();   // 0-based line numbers
+        public List<TextHighlight> Highlights = new List<TextHighlight>();
+        public List<(int Line, string Label)> LineLabels = new List<(int Line, string Label)>();   // 0-based lines
         public string Category;                          // null = no category
 
         /// <summary>For a text file opened from elsewhere: its full path. Null for tabs kept in the notes folder.</summary>
@@ -31,7 +33,7 @@ namespace TabbedNotepad
     /// </summary>
     internal sealed class NoteStore
     {
-        private const string IndexFileName = "tabs.ini";
+        public const string IndexFileName = "tabs.ini";
         private static readonly Encoding Utf8 = new UTF8Encoding(false);
 
         public string Folder { get; }
@@ -116,6 +118,8 @@ namespace TabbedNotepad
             var colors = new Dictionary<string, Color>(StringComparer.OrdinalIgnoreCase);
             var bookmarks = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
             var categories = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var highlights = new Dictionary<string, List<TextHighlight>>(StringComparer.OrdinalIgnoreCase);
+            var lineLabels = new Dictionary<string, List<(int, string)>>(StringComparer.OrdinalIgnoreCase);
             MissingFiles.Clear();
             string indexPath = Path.Combine(Folder, IndexFileName);
 
@@ -162,6 +166,16 @@ namespace TabbedNotepad
                             // Saved as 1-based line numbers, like the line numbers on screen.
                             bookmarks[key] = value.Split(',').Select(v => int.TryParse(v.Trim(), out int n) ? n - 1 : -1).Where(n => n >= 0).ToList();
                             break;
+                        case "highlights":
+                            // start:length:#RRGGBB, ... (character offsets in the tab's text)
+                            highlights[key] = value.Split(',').Select(ParseHighlight).Where(h => h.Length > 0).ToList();
+                            break;
+                        case "linelabels":
+                            // line:Label | line:Label  (1-based lines, like the line numbers on screen)
+                            lineLabels[key] = value.Split('|').Select(v => v.Trim()).Where(v => v.IndexOf(':') > 0)
+                                .Select(v => (int.TryParse(v.Substring(0, v.IndexOf(':')), out int n) ? n - 1 : -1, v.Substring(v.IndexOf(':') + 1).Trim()))
+                                .Where(x => x.Item1 >= 0 && x.Item2.Length > 0).ToList();
+                            break;
                     }
                 }
 
@@ -169,6 +183,8 @@ namespace TabbedNotepad
                 {
                     if (colors.TryGetValue(note.Id, out Color color)) note.Color = color;
                     if (bookmarks.TryGetValue(note.Id, out var lines)) note.Bookmarks = lines;
+                    if (highlights.TryGetValue(note.Id, out var marked)) note.Highlights = marked;
+                    if (lineLabels.TryGetValue(note.Id, out var labeled)) note.LineLabels = labeled;
                     if (categories.TryGetValue(note.Id, out string category)) note.Category = category;
                     if (externalPaths.TryGetValue(note.Id, out string path))
                     {
@@ -205,6 +221,7 @@ namespace TabbedNotepad
                 if (!string.Equals(Path.GetExtension(file), ".txt", StringComparison.OrdinalIgnoreCase)) continue;
                 string id = Path.GetFileNameWithoutExtension(file);
                 if (!IsSafeId(id) || byId.ContainsKey(id)) continue;
+                if (string.Equals(Path.GetFileName(file), ChangeLog.FileName, StringComparison.OrdinalIgnoreCase)) continue;   // the log is not a note
                 var note = new NoteData { Id = id, Title = id, Text = ReadTextFile(file, out _) };
                 byId[id] = note;
                 notes.Add(note);
@@ -215,6 +232,14 @@ namespace TabbedNotepad
         public void SaveNote(NoteData note)
         {
             WriteAtomic(NotePath(note.Id), ToWindowsNewlines(note.Text), Utf8);
+        }
+
+        private static TextHighlight ParseHighlight(string text)
+        {
+            var parts = text.Trim().Split(':');
+            if (parts.Length == 3 && int.TryParse(parts[0], out int start) && int.TryParse(parts[1], out int length) && TryParseColor(parts[2], out Color color))
+                return new TextHighlight { Start = start, Length = length, Color = color };
+            return default;
         }
 
         public void SaveIndex(IEnumerable<NoteData> notes)
@@ -247,6 +272,14 @@ namespace TabbedNotepad
             sb.AppendLine("[bookmarks]");
             foreach (var note in list.Where(n => n.Bookmarks != null && n.Bookmarks.Count > 0))
                 sb.Append(note.Id).Append('=').AppendLine(string.Join(",", note.Bookmarks.Select(l => l + 1)));
+            sb.AppendLine();
+            sb.AppendLine("[highlights]");
+            foreach (var note in list.Where(n => n.Highlights != null && n.Highlights.Count > 0))
+                sb.Append(note.Id).Append('=').AppendLine(string.Join(",", note.Highlights.Select(h => h.Start + ":" + h.Length + ":" + ColorToText(h.Color))));
+            sb.AppendLine();
+            sb.AppendLine("[linelabels]");
+            foreach (var note in list.Where(n => n.LineLabels != null && n.LineLabels.Count > 0))
+                sb.Append(note.Id).Append('=').AppendLine(string.Join(" | ", note.LineLabels.Select(l => (l.Line + 1) + ":" + CleanValue(l.Label.Replace("|", "/")))));
             WriteAtomic(Path.Combine(Folder, IndexFileName), sb.ToString(), Utf8);
         }
 

@@ -70,6 +70,9 @@ namespace TabbedNotepad.Screenshots
 
         private static void RunScenes(MainForm form, string notes, string elsewhere)
         {
+            // The tabs shrink by themselves when the mouse or keys are busy in a note; keep them
+            // full size for the checks and screenshots (scene 17 shrinks them on purpose).
+            Call(form, "SetAutoCollapse", false);
             var tabs = Get<TabControl>(form, "_tabs");
             tabs.SelectedIndex = 0;
             var alpha = (NoteTab)tabs.SelectedTab;
@@ -93,8 +96,12 @@ namespace TabbedNotepad.Screenshots
             Pump(200);
             Check(editor.PlainText.Contains("PASTED TEXT"), "plain-text paste");
             editor.Undo(); Pump(100);
+            string afterOneUndo = editor.PlainText;
             editor.Undo(); Pump(100);
-            Check(editor.PlainText == before, "Undo takes back paste and typing");
+            Check(editor.PlainText == before, "Undo takes back paste and typing" + (editor.PlainText == before ? "" :
+                " | after 1 undo ends: " + afterOneUndo.Substring(Math.Max(0, afterOneUndo.Length - 40)).Replace("\n", "\\n") +
+                " | after 2: " + editor.PlainText.Substring(Math.Max(0, editor.PlainText.Length - 40)).Replace("\n", "\\n") +
+                " | before: " + before.Substring(Math.Max(0, before.Length - 40)).Replace("\n", "\\n")));
             if (!IsMono)   // Mono's own RichTextBox Redo is broken; Windows uses the real control
             {
                 editor.Redo(); Pump(100);
@@ -118,15 +125,28 @@ namespace TabbedNotepad.Screenshots
             Pump(150);
             Check(searchBox.Text == "client", "pop-up search and search box stay in sync");
             Call(form, "UpdateSearchHighlights");
-            Check(searchCount.Text.Contains("here") && searchCount.Text.Contains("tabs"), "search count shown: " + searchCount.Text);
+            Check(searchCount.Text == "2 matches in this tab", "This tab searches only this tab: " + searchCount.Text);
             var badges = Get<Dictionary<NoteTab, int>>(form, "_tabMatchCounts");
-            Check(badges.Count >= 4 && badges[alpha] == 2, "match counts on the tabs: " + string.Join(", ", badges.Select(b => b.Key.Text + "=" + b.Value)));
-            Call(form, "Find", "client", false, false, true, false);
-            Call(form, "Find", "client", false, false, true, false);
+            Check(badges.Count == 0 && tabs.TabPages.Cast<NoteTab>().Where(t => t != alpha).All(t => t.Editor.HighlightTerm == null),
+                "This tab leaves the other tabs alone");
+            Call(form, "FindFromSearchBox", true);
+            Call(form, "FindFromSearchBox", true);
             Check(searchCount.Text.StartsWith("2 of 2"), "match number shown: " + searchCount.Text);
+            int matchAt = alpha.Editor.SelectionStart;
+            popup.SearchTextBox.Focus();
+            Call(form, "SearchKeyDown", new KeyEventArgs(Keys.Up));
+            Check(alpha.Editor.SelectionStart < matchAt, "Up arrow goes to the previous match");
+            Call(form, "SearchKeyDown", new KeyEventArgs(Keys.Down));
+            Check(alpha.Editor.SelectionStart == matchAt, "Down arrow goes to the next match");
+            scope.SelectedIndex = 1;   // All tabs: counts on the tabs
+            Pump(200);
+            Check(searchCount.Text.Contains("tabs"), "all tabs count: " + searchCount.Text);
+            Check(badges.Count >= 4 && badges[alpha] == 2, "match counts on the tabs: " + string.Join(", ", badges.Select(b => b.Key.Text + "=" + b.Value)));
             Check(popup.CountText == searchCount.Text, "pop-up shows the count too");
             Pump(400);
             Shot(form, "02-search.png");
+            scope.SelectedIndex = 0;
+            Pump(100);
             Call(form, "CloseFindPopup");
             Check(searchBox.Text == "" && badges.Count == 0, "closing the pop-up clears the search");
 
@@ -401,6 +421,115 @@ namespace TabbedNotepad.Screenshots
             Pump(200);
             if (Environment.OSVersion.Platform == PlatformID.Win32NT) CheckMouseSelection(alpha.Editor);
 
+            // 17. Toolbar: lists, checkboxes, indenting, highlights; line labels; last edited tabs;
+            //     the change log; shrinking tabs; Find in Files.
+            var toolbar = Get<ToolStrip>(form, "_toolbar");
+            Check(toolbar.Visible && toolbar.Items.Count > 8, "toolbar shown");
+            var list = (NoteTab)Call(form, "CreateTab", "Checklist", null);
+            var led = list.Editor;
+            led.Select(led.TextLength, 0);
+            led.ReplaceSelection("milk\nbread");
+            Pump(100);
+            int bodyStart = led.PlainText.IndexOf("milk");
+            led.Select(bodyStart, led.TextLength - bodyStart);
+            object Bullet = Enum.Parse(typeof(MainForm).GetNestedType("ListKind", BindingFlags.NonPublic), "Bullet");
+            object Number = Enum.Parse(typeof(MainForm).GetNestedType("ListKind", BindingFlags.NonPublic), "Number");
+            object Task = Enum.Parse(typeof(MainForm).GetNestedType("ListKind", BindingFlags.NonPublic), "Task");
+            Call(form, "ToggleListPrefix", Bullet);
+            Check(led.PlainText.EndsWith("• milk\n• bread"), "bulleted list: " + led.PlainText.Substring(bodyStart));
+            Call(form, "ToggleListPrefix", Number);
+            Check(led.PlainText.EndsWith("1. milk\n2. bread"), "numbered list: " + led.PlainText.Substring(bodyStart));
+            Call(form, "ToggleListPrefix", Task);
+            Check(led.PlainText.EndsWith("☐ milk\n☐ bread"), "checkboxes: " + led.PlainText.Substring(bodyStart));
+            Call(form, "ToggleListPrefix", Task);
+            Check(led.PlainText.EndsWith("☑ milk\n☑ bread"), "checkboxes ticked: " + led.PlainText.Substring(bodyStart));
+            Call(form, "ToggleListPrefix", Task);
+            Check(led.PlainText.EndsWith("milk\nbread"), "checkboxes removed");
+            Call(form, "ToggleListPrefix", Bullet);
+            led.Select(led.TextLength, 0);
+            Check((bool)Call(form, "ContinueList", led) && led.PlainText.EndsWith("• bread\n• "), "Enter continues a list");
+            led.ReplaceSelection("eggs");
+            led.Select(bodyStart, led.TextLength - bodyStart);
+            Call(form, "IndentLines", led, true);
+            Check(led.PlainText.EndsWith("\t• milk\n\t• bread\n\t• eggs"), "indent");
+            Call(form, "IndentLines", led, false);
+            Check(led.PlainText.EndsWith("• milk\n• bread\n• eggs"), "outdent");
+
+            int milk = led.PlainText.IndexOf("milk");
+            led.Select(milk, 4);
+            Call(form, "HighlightSelection");
+            Check(led.TextHighlights.Count == 1 && led.TextHighlights[0].Start == milk, "highlight added");
+            led.Select(bodyStart, 0);
+            led.ReplaceSelection("Shopping:\n");
+            Pump(100);
+            Check(led.TextHighlights.Count == 1 && led.PlainText.Substring(led.TextHighlights[0].Start, 4) == "milk", "highlight moves with the text");
+            int breadLine = led.LineFromChar(led.PlainText.IndexOf("bread"));
+            led.ToggleLineLabel(breadLine, "AVADOMS");
+            Check(led.LabelsOnLine(breadLine).Contains("AVADOMS"), "line label added");
+            led.Select(led.LineStart(breadLine), 0);
+            led.ReplaceSelection("butter\n");
+            Pump(100);
+            Check(led.LabelsOnLine(breadLine + 1).Contains("AVADOMS"), "line label stays on its line");
+            Call(form, "SaveAll", true, false);
+            var checklist = new NoteStore(notes).Load().First(n => n.Title == "Checklist");
+            Check(checklist.Highlights.Count == 1 && checklist.LineLabels.Any(l => l.Line == breadLine + 1 && l.Label == "AVADOMS"), "highlights and line labels saved");
+            Pump(300);
+            Shot(form, "15-toolbar-lists.png");
+
+            // Last edited tabs: Checklist was just edited; go to another tab, then Alt+1 brings it back.
+            tabs.SelectedTab = alpha;
+            Pump(150);
+            var lastEdited = (List<NoteTab>)Call(form, "RecentEdits");
+            Check(lastEdited.Count > 0 && lastEdited[0] == list, "last edited tab is number 1: " + string.Join(", ", lastEdited.Select(t => t.Text)));
+            Call(form, "GoToRecentEdit", 0);
+            Check(tabs.SelectedTab == list, "Alt+1 goes to the last edited tab");
+            tabs.SelectedTab = alpha;
+            Pump(150);
+
+            // Change log
+            string logPath = Path.Combine(notes, ChangeLog.FileName);
+            Call(form, "FlushChangeLog", (IEnumerable<NoteTab>)null);
+            string log = File.Exists(logPath) ? File.ReadAllText(logPath) : "";
+            Check(log.Contains("Checklist") && log.Contains("+ butter"), "change log records the changes");
+            string entry = ChangeLog.Entry(new DateTime(2026, 12, 1, 9, 30, 0), "Tab", "a\nb\nc", "a\nB\nc");
+            Check(entry != null && entry.Contains("+ B") && entry.Contains("- b"), "change log entry: " + entry);
+
+            // Shrinking tabs
+            Call(form, "SetAutoCollapse", true);
+            int fullHeight = tabs.GetTabRect(0).Height;
+            Call(form, "CollapseTabs", true);
+            Pump(300);
+            Check(tabs.GetTabRect(0).Height < fullHeight / 2, "tabs shrink to stripes: " + tabs.GetTabRect(0).Height + " (was " + fullHeight + ")");
+            Shot(form, "16-tabs-shrunk.png");
+            Call(form, "CollapseTabs", false);
+            Pump(200);
+            Check(tabs.GetTabRect(0).Height == fullHeight, "tabs come back: " + tabs.GetTabRect(0).Height);
+            Call(form, "SetAutoCollapse", false);
+
+            // Find in Files: text in the notes folder, then a label
+            Call(form, "RunSearch", new SearchRequest { Text = "client", Folder = notes, Subfolders = true, FileTypes = "*.txt" });
+            var results = Get<SearchResultsPanel>(form, "_results");
+            for (int i = 0; i < 50 && (!results.Visible || results.Hits.Count == 0); i++) Pump(100);
+            Check(results.Visible && results.Hits.Count >= 4 && results.Hits.Any(h => h.Title == "Client B.txt"), "Find in Files lists the matches: " + results.Hits.Count);
+            Pump(300);
+            Shot(form, "17-find-in-files.png");
+            Call(form, "RunSearch", new SearchRequest { Text = "AVADOMS", IsLabel = true, Folder = notes, Subfolders = true, FileTypes = "*.txt" });
+            for (int i = 0; i < 50 && (results.Hits.Count == 0 || results.Hits[0].LineText == null || results.Hits.All(h => !h.Title.StartsWith("Checklist"))); i++) Pump(100);
+            Check(results.Hits.Any(h => h.Title.StartsWith("Checklist") && h.LineText.Contains("bread")), "label search finds labeled lines: " + string.Join(" | ", results.Hits.Select(h => h.Title + ":" + (h.Line + 1))));
+            Call(form, "OpenHit", results.Hits.First(h => h.Title.StartsWith("Checklist")));
+            Check(tabs.SelectedTab == list, "opening a hit shows its tab");
+            results.Visible = false;
+            Get<Splitter>(form, "_resultsSplitter").Visible = false;
+            tabs.SelectedTab = alpha;
+            Pump(200);
+
+            if (Environment.OSVersion.Platform == PlatformID.Win32NT)
+            {
+                int options = SendMessage(alpha.Editor.Handle, 0x0479, IntPtr.Zero, IntPtr.Zero).ToInt32();   // EM_GETLANGOPTIONS
+                Check((options & 0x2) == 0 && (options & 0x80) == 0, "no automatic font switching (pasted text keeps the note's font): 0x" + options.ToString("X"));
+                MeasureScrolling(form, notes);
+            }
+
             // 14. One row of tabs instead (View > Tabs in Multiple Rows off).
             Call(form, "SetMultiRow", false);
             tabs.SelectedIndex = 0;
@@ -496,6 +625,132 @@ namespace TabbedNotepad.Screenshots
                 Thread.Sleep(15);
             }
         }
+
+        /// <summary>Times scrolling through a long note (for the build log; not a pass/fail check).</summary>
+        private static void MeasureScrolling(MainForm form, string notes)
+        {
+            var text = new System.Text.StringBuilder();
+            for (int i = 0; i < 4000; i++)
+                text.Append("Line ").Append(i).Append(": AVADOMS notes about https://example.com/page").Append(i).Append(" and the client call\n");
+            var tab = (NoteTab)Call(form, "CreateTab", "Long note", null);
+            tab.Editor.Text = text.ToString();
+            tab.Editor.SetLineLabels(new[] { (10, "AVADOMS"), (20, "REGISTERED") });
+            Pump(500);
+            double ours = TimeScroll(tab.Editor, () => tab.Editor.ScrollY, y => tab.Editor.ScrollY = y, tab);
+
+            // The quick positions must match where the control really draws the letters.
+            var ed = tab.Editor;
+            int firstShown = ed.GetCharIndexFromPosition(new Point(5, 5));
+            int worst = 0;
+            foreach (int offset in new[] { 0, 7, 33, 120, 400, 800 })
+            {
+                int index = Math.Min(ed.TextLength - 1, firstShown + offset);
+                Point quick = ed.PositionOf(index), real = ed.GetPositionFromCharIndex(index);
+                worst = Math.Max(worst, Math.Max(Math.Abs(quick.X - real.X), Math.Abs(quick.Y - real.Y)));
+            }
+            Check(worst <= 2, "quick character positions match the real ones (off by at most " + worst + " px)");
+            Call(form, "SetSpellCheck", false);
+            Pump(300);
+            double noSpell = TimeScroll(tab.Editor, () => tab.Editor.ScrollY, y => tab.Editor.ScrollY = y, tab);
+            Call(form, "SetSpellCheck", true);
+            Console.WriteLine("PERF  without spell check: " + noSpell.ToString("F1") + " ms per step");
+            tab.Editor.DetectUrls = false;
+            Pump(300);
+            double noUrls = TimeScroll(tab.Editor, () => tab.Editor.ScrollY, y => tab.Editor.ScrollY = y, tab);
+            tab.Editor.DetectUrls = true;
+            Console.WriteLine("PERF  without link detection: " + noUrls.ToString("F1") + " ms per step");
+
+            // A bare NoteEditor (no line numbers or marks around it), and a bare rich edit 5.0 box.
+            var bareForm = new Form { Size = form.Size, StartPosition = FormStartPosition.Manual, Location = form.Location };
+            var bare = new NoteEditor { Dock = DockStyle.Fill, Font = tab.Editor.Font, Text = text.ToString() };
+            bareForm.Controls.Add(bare);
+            bareForm.Show(form);
+            Pump(500);
+            double bareTime = TimeScroll(bare, () => bare.ScrollY, y => bare.ScrollY = y, bare);
+            bareForm.Close();
+            Console.WriteLine("PERF  bare NoteEditor: " + bareTime.ToString("F1") + " ms per step");
+            var savedLabels = NoteLabels.Items.ToList();
+            NoteLabels.Set(new NoteLabel[0]);
+            bareForm = new Form { Size = form.Size, StartPosition = FormStartPosition.Manual, Location = form.Location };
+            bare = new NoteEditor { Dock = DockStyle.Fill, Font = tab.Editor.Font, Text = text.ToString() };
+            bareForm.Controls.Add(bare);
+            bareForm.Show(form);
+            Pump(500);
+            double noMarks = TimeScroll(bare, () => bare.ScrollY, y => bare.ScrollY = y, bare);
+            bareForm.Close();
+            NoteLabels.Set(savedLabels);
+            Console.WriteLine("PERF  bare NoteEditor, no labels to draw: " + noMarks.ToString("F1") + " ms per step");
+            // How long the rich edit calls used for drawing take, deep in the note.
+            bare = tab.Editor;
+            bare.ScrollY = 60000;
+            Pump(200);
+            int deep = bare.GetCharIndexFromPosition(new Point(5, 5));
+            double Time(Action action) { var w = System.Diagnostics.Stopwatch.StartNew(); for (int i = 0; i < 50; i++) action(); return w.Elapsed.TotalMilliseconds / 50; }
+            Console.WriteLine("PERF  calls at char " + deep + ": GetPositionFromCharIndex " + Time(() => bare.GetPositionFromCharIndex(deep + 7)).ToString("F2") +
+                " ms, GetCharIndexFromPosition " + Time(() => bare.GetCharIndexFromPosition(new Point(50, 50))).ToString("F2") +
+                " ms, GetFirstCharIndexFromLine " + Time(() => bare.GetFirstCharIndexFromLine(bare.GetLineFromCharIndex(deep) + 3)).ToString("F2") +
+                " ms, GetLineFromCharIndex " + Time(() => bare.GetLineFromCharIndex(deep + 100)).ToString("F2") +
+                " ms, LabelSpans " + Time(() => { var x = bare.LabelSpans.Count; }).ToString("F2") +
+                " ms, TextLength " + Time(() => { var x = bare.TextLength; }).ToString("F2") + " ms");
+            var re50Form = new Form { Size = form.Size, StartPosition = FormStartPosition.Manual, Location = form.Location };
+            var re50 = new RichEdit50Box { Dock = DockStyle.Fill, Font = tab.Editor.Font, Text = text.ToString(), ScrollBars = RichTextBoxScrollBars.Vertical };
+            re50Form.Controls.Add(re50);
+            re50Form.Show(form);
+            Pump(500);
+            double re50Time = TimeScroll(re50, () => GetScrollY(re50), y => SetScrollY(re50, y), re50);
+            re50Form.Close();
+            Console.WriteLine("PERF  plain rich edit 5.0 (msftedit) box: " + re50Time.ToString("F1") + " ms per step");
+
+            var plainForm = new Form { Size = form.Size, StartPosition = FormStartPosition.Manual, Location = form.Location };
+            var plain = new RichTextBox { Dock = DockStyle.Fill, Font = tab.Editor.Font, Text = text.ToString(), ScrollBars = RichTextBoxScrollBars.Vertical };
+            plainForm.Controls.Add(plain);
+            plainForm.Show(form);
+            Pump(500);
+            double baseline = TimeScroll(plain, () => GetScrollY(plain), y => SetScrollY(plain, y), plain);
+            plainForm.Close();
+            Console.WriteLine("PERF  scrolling a 4000-line note: " + ours.ToString("F1") + " ms per step in Tabbed Notepad, " + baseline.ToString("F1") + " ms in a plain RichTextBox");
+            Check(ours < Math.Max(25, baseline * 4), "scrolling is not much slower than a plain text box (" + ours.ToString("F1") + " vs " + baseline.ToString("F1") + " ms)");
+            Call(form, "ShowTab", form.GetType().GetField("_allTabs", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(form) is List<NoteTab> all ? all[0] : tab);
+        }
+
+        private sealed class RichEdit50Box : RichTextBox
+        {
+            [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+            private static extern IntPtr LoadLibrary(string name);
+
+            protected override CreateParams CreateParams
+            {
+                get
+                {
+                    var cp = base.CreateParams;
+                    if (LoadLibrary("msftedit.dll") != IntPtr.Zero) cp.ClassName = "RICHEDIT50W";
+                    return cp;
+                }
+            }
+        }
+
+        private static double TimeScroll(Control box, Func<int> get, Action<int> set, Control repaint)
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            int steps = 15;
+            for (int i = 0; i < steps; i++)
+            {
+                set(get() + 45);
+                repaint.Update();
+                box.FindForm()?.Update();
+            }
+            watch.Stop();
+            return watch.Elapsed.TotalMilliseconds / steps;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct POINT { public int X, Y; }
+
+        [DllImport("user32.dll", EntryPoint = "SendMessage")]
+        private static extern IntPtr SendMessagePoint(IntPtr hWnd, int msg, IntPtr wParam, ref POINT lParam);
+
+        private static int GetScrollY(Control box) { var p = new POINT(); SendMessagePoint(box.Handle, 0x04DD, IntPtr.Zero, ref p); return p.Y; }
+        private static void SetScrollY(Control box, int y) { var p = new POINT { Y = y }; SendMessagePoint(box.Handle, 0x04DE, IntPtr.Zero, ref p); }
 
         private static void CheckButtonsFit(Control dialog, string name)
         {

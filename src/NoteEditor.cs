@@ -31,7 +31,7 @@ namespace TabbedNotepad
     /// and clickable links, while pasting, typing and saving only ever deal in plain text.
     /// On top of the text it paints bookmarked lines, labels and search matches.
     /// </summary>
-    internal sealed class NoteEditor : RichTextBox
+    internal sealed partial class NoteEditor : RichTextBox
     {
         private const int WM_PAINT = 0x000F;
         private const int WM_PASTE = 0x0302;
@@ -156,6 +156,7 @@ namespace TabbedNotepad
             _sectionLines = null;
             _labels = null;
             MoveBookmarksWithEdit();
+            RepaintMarksAfterChange();
             base.OnTextChanged(e);
         }
 
@@ -204,7 +205,11 @@ namespace TabbedNotepad
                 return; // clipboard is busy in another program
             }
             if (text == null) return;
-            ReplaceSelection(text.Replace("\r\n", "\n").Replace('\r', '\n'));
+            int start = SelectionStart;
+            text = text.Replace("\r\n", "\n").Replace('\r', '\n');
+            ReplaceSelection(text);
+            // The pasted text gets the note's font: the control's automatic font switching is off
+            // (ApplyControlOptions). Re-applying the font here would add an invisible step to Undo.
         }
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -249,6 +254,8 @@ namespace TabbedNotepad
                 PastePlainText();
                 return;
             }
+            if (FilterKeyMessage(ref m)) return;
+            if (HandleWheel(ref m)) return;
             if (OnWindows && HandleMouseSelection(ref m)) return;
             if (m.Msg != WM_PAINT)
             {
@@ -387,6 +394,7 @@ namespace TabbedNotepad
         /// </summary>
         public int CaretIndexAt(Point p)
         {
+            if (FastLayout) return FastHitTest(p, nearestGap: true);
             int length = TextLength;
             if (length == 0) return 0;
             int y = Math.Max(0, Math.Min(p.Y, ClientSize.Height - 1));
@@ -433,6 +441,7 @@ namespace TabbedNotepad
             // selection follows the mouse letter by letter.
             AutoWordSelection = true;
             AutoWordSelection = false;
+            ApplyControlOptions();
         }
 
         // ---------------------------------------------------------------- lines
@@ -470,6 +479,7 @@ namespace TabbedNotepad
         /// <summary>Screen position of a character; also works for the end of the text.</summary>
         public Point PositionOf(int index)
         {
+            if (FastLayout) return FastPosition(index);
             int length = TextLength;
             if (index < length || length == 0) return GetPositionFromCharIndex(Math.Max(0, index));
             Point last = GetPositionFromCharIndex(length - 1);
@@ -478,7 +488,7 @@ namespace TabbedNotepad
             return new Point(last.X + CharWidth(PlainText[length - 1]), last.Y);
         }
 
-        public int LineHeight => Font.Height;
+        public int LineHeight => RowHeight;
 
         private int CharWidth(char c) =>
             TextRenderer.MeasureText(c == '\n' || c == '\t' ? " " : c.ToString(), Font, Size.Empty, TextFormatFlags.NoPadding).Width;
@@ -499,6 +509,15 @@ namespace TabbedNotepad
         /// <summary>The first and last character visible on screen.</summary>
         private void VisibleRange(out int first, out int last)
         {
+            if (FastLayout)
+            {
+                var layout = Layout();
+                first = Math.Max(0, GetFirstCharIndexFromLine(layout.FirstRow));
+                int rows = ClientSize.Height / Math.Max(1, layout.RowHeight) + 2;
+                last = GetFirstCharIndexFromLine(layout.FirstRow + rows);
+                if (last < 0) last = TextLength;
+                return;
+            }
             first = GetCharIndexFromPosition(Point.Empty);
             int lastLine = GetLineFromCharIndex(GetCharIndexFromPosition(new Point(ClientSize.Width, ClientSize.Height)));
             last = GetFirstCharIndexFromLine(lastLine + 1);
@@ -545,7 +564,7 @@ namespace TabbedNotepad
             string old = _previousText;
             string now = PlainText;
             _previousText = now;
-            if (_bookmarks.Count == 0) return;
+            if (old == now) return;
 
             int max = Math.Min(old.Length, now.Length);
             int prefix = 0;
@@ -553,6 +572,8 @@ namespace TabbedNotepad
             int suffix = 0;
             while (suffix < max - prefix && old[old.Length - 1 - suffix] == now[now.Length - 1 - suffix]) suffix++;
             int delta = now.Length - old.Length;
+            MoveMarksWithEdit(prefix, old.Length - suffix, delta, now.Length);
+            if (_bookmarks.Count == 0) return;
 
             var moved = new List<int>();
             foreach (int offset in _bookmarks)
@@ -678,13 +699,13 @@ namespace TabbedNotepad
         public LinkSpan? LinkAtPoint(Point point)
         {
             if (TextLength == 0) return null;
-            int index = GetCharIndexFromPosition(point);
+            int index = FastLayout ? FastHitTest(point, nearestGap: false) : GetCharIndexFromPosition(point);
             foreach (var link in Links)
             {
                 if (index < link.Start || index >= link.End) continue;
                 // GetCharIndexFromPosition returns the nearest character even past the end of a
                 // line, so also check that the point really is over the link's text.
-                Point start = GetPositionFromCharIndex(link.Start);
+                Point start = PositionOf(link.Start);
                 Point end = EndOfRange(link.Start, link.Length);
                 if (start.Y == end.Y)
                 {
@@ -703,6 +724,13 @@ namespace TabbedNotepad
         public Point EndOfRange(int start, int length)
         {
             int last = start + length - 1;
+            if (FastLayout)
+            {
+                // Same row as the last character, just after it.
+                Point lastAt = PositionOf(last);
+                int rowStart = Math.Max(0, GetFirstCharIndexFromLine(GetLineFromCharIndex(last)));
+                return new Point(Layout().Left + (int)Math.Round(RowTextWidth(rowStart, last + 1)), lastAt.Y);
+            }
             Point lastPos = GetPositionFromCharIndex(last);
             Point after = GetPositionFromCharIndex(start + length);
             if (start + length < TextLength && after.Y == lastPos.Y && after.X > lastPos.X)
@@ -755,7 +783,7 @@ namespace TabbedNotepad
         {
             bool hasSearch = _highlightTerm != null && HighlightPositions.Count > 0;
             bool hasLabels = NoteLabels.Pattern != null;
-            if (_bookmarks.Count == 0 && !hasSearch && !hasLabels) return;
+            if (_bookmarks.Count == 0 && !hasSearch && !hasLabels && _highlightsList.Count == 0 && _lineLabels.Count == 0) return;
 
             VisibleRange(out int first, out int last);
             int firstLine = LineFromChar(first), lastLine = LineFromChar(last);
@@ -763,6 +791,7 @@ namespace TabbedNotepad
             using (var g = Graphics.FromHwnd(Handle))
             {
                 if (clip != null) g.Clip = clip;
+                PaintHighlightsAndLineLabels(g, first, last);
                 using (var brush = new SolidBrush(BookmarkColor))
                     foreach (int line in BookmarkLines)
                         if (line >= firstLine && line <= lastLine) FillLine(g, brush, line);
@@ -810,6 +839,26 @@ namespace TabbedNotepad
         /// <summary>Fills a range of characters, one rectangle per screen row it covers.</summary>
         private void FillRange(Graphics g, Brush fill, Pen border, int start, int length)
         {
+            if (FastLayout)
+            {
+                // One rectangle per screen row the range covers (rows come from the row numbers,
+                // not from asking the control where every letter is).
+                int end = start + length;
+                int s0 = start;
+                while (s0 < end)
+                {
+                    int row = GetLineFromCharIndex(s0);
+                    int nextRow = GetFirstCharIndexFromLine(row + 1);
+                    int segEnd = nextRow > s0 && nextRow < end ? nextRow : end;
+                    Point a = PositionOf(s0);
+                    Point b = EndOfRange(s0, segEnd - s0);
+                    var rect = new Rectangle(a.X, a.Y, Math.Max(2, b.X - a.X), LineHeight);
+                    g.FillRectangle(fill, rect);
+                    if (border != null) g.DrawRectangle(border, rect.X, rect.Y, rect.Width - 1, rect.Height - 1);
+                    s0 = segEnd;
+                }
+                return;
+            }
             int segStart = start;
             Point segPos = GetPositionFromCharIndex(segStart);
             for (int i = start + 1; i <= start + length; i++)
@@ -849,6 +898,10 @@ namespace TabbedNotepad
         public static Regex Pattern { get; private set; }
 
         public static NoteLabel Find(string word) => _items.FirstOrDefault(l => l.Word == word);
+
+        /// <summary>The color of a label by name (a line label may outlive its definition: then gray).</summary>
+        public static Color ColorOf(string name) =>
+            _items.FirstOrDefault(l => string.Equals(l.Word, name, StringComparison.OrdinalIgnoreCase))?.Color ?? Color.FromArgb(0xDE, 0xE2, 0xE6);
 
         public static void Set(IEnumerable<NoteLabel> labels)
         {

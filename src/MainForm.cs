@@ -136,6 +136,7 @@ namespace TabbedNotepad
             edit.DropDownItems.Add(new ToolStripSeparator());
             edit.DropDownItems.Add(Item("&Search Tabs", Keys.Control | Keys.F, (s, e) => FocusSearchBox()));
             edit.DropDownItems.Add(Item("&Find...", Keys.Control | Keys.Shift | Keys.F, (s, e) => ShowFind()));
+            edit.DropDownItems.Add(Item("Find in F&iles...", Keys.Control | Keys.Shift | Keys.G, (s, e) => ShowFindInFiles()));
             edit.DropDownItems.Add(Item("Find &Next", Keys.F3, (s, e) => FindAgain(forward: true)));
             edit.DropDownItems.Add(Item("Find Pre&vious", Keys.Shift | Keys.F3, (s, e) => FindAgain(forward: false)));
             edit.DropDownItems.Add(new ToolStripSeparator());
@@ -161,6 +162,16 @@ namespace TabbedNotepad
             format.DropDownItems.Add(BuildBackgroundMenu());
             format.DropDownItems.Add(new ToolStripSeparator());
             format.DropDownItems.Add(BuildColorMenu("Tab &Color"));
+            format.DropDownItems.Add(new ToolStripSeparator());
+            format.DropDownItems.Add(Item("&Highlight Selection", Keys.Control | Keys.Shift | Keys.H, (s, e) => HighlightSelection()));
+            format.DropDownItems.Add(Item("Clear Highlight", Keys.None, (s, e) => CurrentEditor?.ClearHighlightsInSelection()));
+            format.DropDownItems.Add(Item("&Bulleted List", Keys.None, (s, e) => ToggleListPrefix(ListKind.Bullet)));
+            format.DropDownItems.Add(Item("&Numbered List", Keys.None, (s, e) => ToggleListPrefix(ListKind.Number)));
+            format.DropDownItems.Add(Item("Check&box", Keys.Control | Keys.Shift | Keys.X, (s, e) => ToggleListPrefix(ListKind.Task)));
+            format.DropDownItems.Add(new ToolStripSeparator());
+            _spellCheckItem = Item("&Spell Check (underline misspelled words)", Keys.None, (s, e) => SetSpellCheck(!_spellCheckItem.Checked));
+            format.DropDownItems.Add(_spellCheckItem);
+            format.DropDownItems.Add(Item("Fix Text &Layout (left-aligned, not indented)", Keys.None, (s, e) => CurrentEditor?.ResetParagraphs()));
 
             var view = new ToolStripMenuItem("&View");
             _lineNumbersItem = Item("&Line Numbers", Keys.None, (s, e) => SetLineNumbers(!_lineNumbersItem.Checked));
@@ -171,7 +182,16 @@ namespace TabbedNotepad
             view.DropDownItems.Add(new ToolStripSeparator());
             _groupTabsItem = Item("&Group Tabs by Category (Same Color)", Keys.None, (s, e) => SetGroupTabs(!_groupTabsItem.Checked));
             _categoryOnTabsItem = Item("Show &Category on Tabs", Keys.None, (s, e) => SetCategoryOnTabs(!_categoryOnTabsItem.Checked));
-            view.DropDownItems.AddRange(new ToolStripItem[] { _lineNumbersItem, _navigatorItem, new ToolStripSeparator(), _multiRowItem, _groupTabsItem, _categoryOnTabsItem, _popupSearchItem });
+            _toolbarItem = Item("&Toolbar", Keys.None, (s, e) => SetToolbarVisible(!_toolbarItem.Checked));
+            _autoCollapseItem = Item("&Shrink Tabs While Working in the Text", Keys.None, (s, e) => SetAutoCollapse(!_autoCollapseItem.Checked));
+            view.DropDownItems.AddRange(new ToolStripItem[] { _toolbarItem, _lineNumbersItem, _navigatorItem, new ToolStripSeparator(), _multiRowItem, _autoCollapseItem, _groupTabsItem, _categoryOnTabsItem, _popupSearchItem });
+            var lastEdited = new ToolStripMenuItem("Last &Edited Tabs");
+            for (int i = 0; i < 5; i++)
+            {
+                int slot = i;
+                lastEdited.DropDownItems.Add(Item("Last Edited Tab " + (i + 1), Keys.Alt | (Keys.D1 + i), (s, e) => GoToRecentEdit(slot)));
+            }
+            view.DropDownItems.Add(lastEdited);
 
             var tools = new ToolStripMenuItem("&Tools");
             tools.DropDownItems.Add(Item("Tab &Categories...", Keys.None, (s, e) => ManageCategories()));
@@ -262,6 +282,13 @@ namespace TabbedNotepad
             Controls.Add(_tabs);
             Controls.Add(_navigatorSplitter);
             Controls.Add(_navigator);
+            _results = new SearchResultsPanel { Visible = false };
+            _results.HitChosen += (s, hit) => OpenHit(hit);
+            _results.CloseClicked += (s, e) => { _results.Visible = false; _resultsSplitter.Visible = false; CurrentEditor?.Focus(); };
+            _resultsSplitter = new Splitter { Dock = DockStyle.Bottom, Visible = false, BackColor = Color.FromArgb(230, 230, 230) };
+            Controls.Add(_resultsSplitter);
+            Controls.Add(_results);
+            Controls.Add(BuildToolbar());
             Controls.Add(menu);
             Controls.Add(status);
 
@@ -271,6 +298,8 @@ namespace TabbedNotepad
             _infoTimer = new Timer { Interval = 400 };
             _infoTimer.Tick += (s, e) => { _infoTimer.Stop(); UpdateInfo(); };
 
+            SetupTabStripCollapse();
+            SetupChangeLog();
             LoadNotes(applyWindowSettings: true);
         }
 
@@ -340,6 +369,9 @@ namespace TabbedNotepad
         /// <summary>Loads all tabs from the current notes folder, replacing any open tabs.</summary>
         private void LoadNotes(bool applyWindowSettings)
         {
+            if (_allTabs.Count > 0) FlushChangeLog();   // the folder being left
+            _loggedText.Clear();
+            _lastShownTab = null;
             _loading = true;
             _tabs.SuspendLayout();
             foreach (var old in _allTabs.ToList())
@@ -391,6 +423,11 @@ namespace TabbedNotepad
             _popupSearchItem.Checked = !settings.TryGetValue("popupsearch", out string popup) || popup != "0";
             // Off unless turned on ("autogroup"; version 1.6 had it on by default under another name).
             _groupTabsItem.Checked = settings.TryGetValue("autogroup", out string groupTabs) && groupTabs == "1";
+            _toolbarItem.Checked = !settings.TryGetValue("toolbar", out string toolbar) || toolbar != "0";
+            _autoCollapseItem.Checked = !settings.TryGetValue("shrinktabs", out string shrink) || shrink != "0";
+            _toolbar.Visible = _toolbarItem.Checked;
+            _spellCheckItem.Checked = !settings.TryGetValue("spellcheck", out string spell) || spell != "0";
+            NoteEditor.SpellCheck = _spellCheckItem.Checked;
             _noteBack = ParseColor(settings.TryGetValue("noteback", out string noteBack) ? noteBack : null, Color.White);
             _noteFore = ParseColor(settings.TryGetValue("notefore", out string noteFore) ? noteFore : null, Color.Black);
             _categoryOnTabsItem.Checked = !settings.TryGetValue("categoryontabs", out string categoryOnTabs) || categoryOnTabs != "0";
@@ -424,6 +461,8 @@ namespace TabbedNotepad
                 }
                 AddTab(tab);
                 tab.Editor.SetBookmarkLines(note.Bookmarks);
+                tab.Editor.SetTextHighlights(note.Highlights);
+                tab.Editor.SetLineLabels(note.LineLabels);
             }
 
             if (_allTabs.Count == 0)
@@ -446,6 +485,8 @@ namespace TabbedNotepad
             _loading = false;
             RegroupTabs();
             UpdateTabBadges();   // room for the category tags
+            LoadRecentEdits(settings.TryGetValue("recentedits", out string recentEdits) ? recentEdits : null);
+            EnsureChangeLog();
             OpenLinkStore();
             SetNavigator(settings.TryGetValue("navigator", out string nav) && nav == "1");
             RenameFilesToTabNames();
@@ -531,6 +572,15 @@ namespace TabbedNotepad
             tab.Editor.ClearUndo();
             tab.Editor.ContextMenuStrip = _editorMenu;
             tab.ShowLineNumbers = _lineNumbersItem.Checked;
+            tab.Editor.HighlightsChanged += (s, e) => { _indexDirty = true; ScheduleSave(); };
+            tab.LineMenuRequested += (s, e) => ShowLineMenu(tab, e.Line, e.ScreenLocation);
+            tab.Editor.MouseEnter += (s, e) => WorkingInText();
+            tab.Editor.KeyDown += (s, e) => WorkingInText();
+            tab.Editor.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Enter && e.Modifiers == Keys.None && ContinueList(tab.Editor)) e.SuppressKeyPress = true;
+            };
+            tab.Editor.IndentRequested += (s, indent) => IndentLines(tab.Editor, indent);
             tab.Editor.BookmarksChanged += (s, e) =>
             {
                 if (_loading) return;
@@ -542,6 +592,7 @@ namespace TabbedNotepad
             {
                 if (_loading) return;
                 tab.Dirty = true;
+                RememberEdit(tab);
                 if (tab.Editor.BookmarkLines.Count > 0) _indexDirty = true;   // bookmark line numbers may have moved
                 ScheduleSave();
                 UpdatePosition();
@@ -556,6 +607,8 @@ namespace TabbedNotepad
             };
             tab.LinkCopied += (s, url) => SetStatus("Link copied: " + url);
             UpdateTabToolTip(tab);
+
+            StartLogging(tab);
 
             // The master list keeps every tab; the tab strip shows those in the current category.
             if (index >= 0 && index < _tabs.TabCount)
@@ -631,6 +684,10 @@ namespace TabbedNotepad
                     settings["navigator"] = _navigatorItem.Checked ? "1" : "0";
                     settings["popupsearch"] = _popupSearchItem.Checked ? "1" : "0";
                     settings["autogroup"] = _groupTabsItem.Checked ? "1" : "0";
+                    settings["toolbar"] = _toolbarItem.Checked ? "1" : "0";
+                    settings["shrinktabs"] = _autoCollapseItem.Checked ? "1" : "0";
+                    settings["spellcheck"] = _spellCheckItem.Checked ? "1" : "0";
+                    settings["recentedits"] = RecentEditsSetting();
                     settings["noteback"] = ColorTranslator.ToHtml(_noteBack);
                     settings["notefore"] = ColorTranslator.ToHtml(_noteFore);
                     settings["categoryontabs"] = _categoryOnTabsItem.Checked ? "1" : "0";
@@ -716,6 +773,7 @@ namespace TabbedNotepad
             {
                 tab.Editor.Text = text;
                 tab.Editor.ClearUndo();
+                StartLogging(tab);
             }
             finally
             {
@@ -774,6 +832,7 @@ namespace TabbedNotepad
             };
             if (!PassesFilter(tab)) ApplyCategoryFilter(category ?? NoCategoryFilter, keepEmpty: true);
             AddTab(tab);
+            LogEvent("New tab \"" + name + "\"" + (category != null ? " (" + category + ")" : ""));
             RegroupTabs();   // next to the other tabs of its category
             _tabs.SelectedTab = tab;
             tab.Editor.Select(tab.Editor.TextLength, 0);
@@ -793,6 +852,8 @@ namespace TabbedNotepad
 
         private void RenameTabTo(NoteTab tab, string name)
         {
+            FlushChangeLog(new[] { tab });
+            LogEvent("Renamed tab \"" + tab.Text + "\" to \"" + name + "\"");
 
             if (!tab.IsExternal)
             {
@@ -844,7 +905,9 @@ namespace TabbedNotepad
 
                 try
                 {
+                    FlushChangeLog(new[] { tab });
                     _store.ArchiveNote(tab.ToData());
+                    LogEvent("Closed tab \"" + tab.Text + "\" (its text is in the Closed tabs folder)");
                 }
                 catch (Exception ex)
                 {
@@ -898,6 +961,8 @@ namespace TabbedNotepad
             if (_loading) return;
             foreach (var tab in AllTabs) tab.HideCopyButton();
             RememberRecentTab(CurrentTab);
+            LogTabLeft();
+            UpdateRecentButtons();
             UpdateInfo();
             UpdateTitle();
             UpdatePosition();
@@ -986,6 +1051,11 @@ namespace TabbedNotepad
 
             Color color = tab.TabColor.IsEmpty ? SystemColors.Control : tab.TabColor;
             if (GroupTabs && tab.Category != null) color = TabColors.Lighter(GroupColor(tab.Category), 0.72);   // one color per group
+            if (_tabsCollapsed)
+            {
+                DrawCollapsedTab(g, tab, r, selected, color);
+                return;
+            }
             using (var fill = new SolidBrush(selected ? color : TabColors.Lighter(color)))
                 g.FillRectangle(fill, r);
             if (selected)
@@ -1196,6 +1266,11 @@ namespace TabbedNotepad
                 "  F5\tInsert time and date\n" +
                 "  Shift+F5\tInsert a date/time stamp (or the Date/Time button)\n" +
                 "  Ctrl+D\tInsert a date line (------2026-10-10)\n" +
+                "  Ctrl+Shift+H\tHighlight the selected text\n" +
+                "  Ctrl+Shift+X\tCheckbox on the selected lines\n" +
+                "  Tab / Shift+Tab\tIndent / outdent (several lines selected)\n" +
+                "  Alt+1 ... Alt+5\tGo to the last edited tabs\n" +
+                "  Right-click a line number\tPut a label on the line\n" +
                 "  Click a link to open it; hover it for a copy button\n\n" +
                 "Organizing\n" +
                 "  Click a line number, or Ctrl+F2\tBookmark a line\n" +
@@ -1206,6 +1281,8 @@ namespace TabbedNotepad
                 "Searching\n" +
                 "  Ctrl+F\tSearch (pop-up box; tabs with matches show a count)\n" +
                 "  Ctrl+Shift+F\tFind dialog (with Select All)\n" +
+                "  Ctrl+Shift+G\tFind in Files (folders, subfolders, labels)\n" +
+                "  Up / Down in the search box\tPrevious / next match\n" +
                 "  F3 / Shift+F3\tNext / previous match\n\n" +
                 "Files\n" +
                 "  Ctrl+O\tOpen a text file in a tab\n" +
@@ -1309,6 +1386,7 @@ namespace TabbedNotepad
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
+            FlushChangeLog();
             _indexDirty = true;
             if (!SaveAll(showStatus: false, quiet: true) && e.CloseReason == CloseReason.UserClosing)
             {
@@ -1328,7 +1406,7 @@ namespace TabbedNotepad
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             // A timer still running (e.g. the search a moment after typing) must not tick on a closed window.
-            foreach (var timer in new[] { _saveTimer, _infoTimer, _searchTimer }) timer?.Dispose();
+            foreach (var timer in new[] { _saveTimer, _infoTimer, _searchTimer, _logTimer, _collapseTimer, _expandTimer }) timer?.Dispose();
             base.OnFormClosed(e);
         }
     }

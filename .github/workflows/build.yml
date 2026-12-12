@@ -34,7 +34,7 @@ jobs:
         run: dotnet build tools/Screenshots/Screenshots.csproj -c Release
 
       - name: Run feature checks and take screenshots
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: |
           tools/Screenshots/bin/Release/net48/Screenshots.exe screenshots
           $code = $LASTEXITCODE
